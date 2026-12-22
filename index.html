@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoTrack Pro - Localisateur de Véhicules</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        };
+    </script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Leaflet 1.9.4 CSS (sans integrity pour éviter tout blocage sandbox) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+        /* Filtre sombre uniquement pour les fonds Plan et Neutre en mode nuit */
+        .dark .map-filter-dark .leaflet-tile-pane {
+            filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+        }
+        /* Animation radar pour les véhicules en mouvement */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.8; }
+            100% { transform: scale(2.2); opacity: 0; }
+        }
+        .marker-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -6px;
+            border-radius: 9999px;
+            background-color: currentColor;
+            opacity: 0.6;
+            animation: pulse-ring 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+            z-index: -1;
+        }
+        .pick-cursor {
+            cursor: crosshair !important;
+        }
+        /* Scrollbar discrète */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.35);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(100, 116, 139, 0.6);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased flex flex-col h-screen w-screen overflow-hidden">
+
+    <!-- ================= BARRE SUPÉRIEURE (HEADER) ================= -->
+    <header class="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-30 shadow-sm">
+        <!-- Gauche: menu mobile + logo -->
+        <div class="flex items-center gap-2.5 min-w-0">
+            <button id="toggleSidebarBtn" class="lg:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="Afficher/Masquer le panneau">
+                <i class="fa-solid fa-bars text-lg"></i>
+            </button>
+            <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/30 shrink-0">
+                <i class="fa-solid fa-location-crosshairs text-lg"></i>
+            </div>
+            <div class="truncate">
+                <h1 class="text-base sm:text-lg font-bold tracking-tight leading-none">
+                    AutoTrack <span class="text-blue-600 dark:text-blue-400">Pro</span>
+                </h1>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block mt-0.5 truncate">Localisation &amp; gestion de flotte</p>
+            </div>
+        </div>
+
+        <!-- Centre: KPIs -->
+        <div class="hidden md:flex items-center gap-2">
+            <div class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-xs font-medium">
+                <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                <span class="text-slate-500 dark:text-slate-400">Total</span>
+                <span id="kpiTotal" class="font-bold text-slate-900 dark:text-white">0</span>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span>En mouvement</span>
+                <span id="kpiMoving" class="font-bold">0</span>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                <span>À l'arrêt</span>
+                <span id="kpiStopped" class="font-bold">0</span>
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-slate-500/10 border border-slate-500/25 flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+                <span>Hors ligne</span>
+                <span id="kpiOffline" class="font-bold">0</span>
+            </div>
+        </div>
+
+        <!-- Droite: actions -->
+        <div class="flex items-center gap-2 shrink-0">
+            <button id="toggleSimBtn" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition" title="Activer/Désactiver la simulation">
+                <i id="simIcon" class="fa-solid fa-play text-slate-500 dark:text-slate-400"></i>
+                <span class="hidden sm:inline" id="simText">Simulation OFF</span>
+            </button>
+            <button id="addVehicleBtn" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-md shadow-blue-600/25 transition">
+                <i class="fa-solid fa-plus"></i>
+                <span class="hidden sm:inline">Ajouter</span>
+            </button>
+            <button id="themeToggleBtn" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-amber-500 dark:text-amber-400 transition" title="Changer le thème">
+                <i id="themeIcon" class="fa-solid fa-sun"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- ================= CONTENU PRINCIPAL ================= -->
+    <div class="flex-1 flex relative overflow-hidden">
+
+        <!-- PANNEAU LATÉRAL (SIDEBAR) -->
+        <aside id="sidebar" class="w-80 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 z-20 absolute lg:relative inset-y-0 left-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shadow-xl lg:shadow-none">
+            <!-- Recherche & Filtres -->
+            <div class="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
+                <div class="relative">
+                    <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                    <input id="searchInput" type="text" placeholder="Rechercher (modèle, plaque, conducteur)..." class="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 transition">
+                </div>
+                <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
+                    <button data-filter="all" class="filter-btn active px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white transition whitespace-nowrap">Tous</button>
+                    <button data-filter="moving" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">En mouvement</button>
+                    <button data-filter="stopped" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">À l'arrêt</button>
+                    <button data-filter="offline" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">Hors ligne</button>
+                </div>
+            </div>
+
+            <!-- Liste des véhicules -->
+            <div id="vehicleList" class="flex-1 overflow-y-auto p-3 space-y-2">
+                <!-- Généré dynamiquement en JS -->
+            </div>
+
+            <!-- Pied de la sidebar -->
+            <div class="p-2.5 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50">
+                <span id="syncStatus"><i class="fa-solid fa-cloud text-blue-500 mr-1"></i> Connexion Firebase...</span>
+                <button id="fitAllBtn" class="text-blue-600 dark:text-blue-400 hover:underline font-medium">Centrer la flotte</button>
+            </div>
+        </aside>
+
+        <!-- ZONE CARTE -->
+        <main class="flex-1 relative h-full w-full overflow-hidden">
+            <!-- Conteneur Leaflet -->
+            <div id="map" class="w-full h-full z-10 map-filter-dark"></div>
+
+            <!-- Bandeau mode sélection de position sur la carte -->
+            <div id="pickModeBanner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[1000] bg-blue-600 text-white px-4 py-2 rounded-xl shadow-lg flex items-center gap-3 text-xs sm:text-sm font-medium">
+                <i class="fa-solid fa-location-dot animate-bounce"></i>
+                <span id="pickModeText">Cliquez sur la carte pour choisir la position</span>
+                <button id="cancelPickBtn" class="ml-1 px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs transition">Annuler</button>
+            </div>
+
+            <!-- Sélecteur de fond de carte (Esri ArcGIS) -->
+            <div class="absolute top-3 right-3 z-[999] bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-xl p-1 flex items-center gap-1 shadow-lg">
+                <button data-layer="street" class="layer-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white transition">Plan</button>
+                <button data-layer="satellite" class="layer-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Satellite</button>
+                <button data-layer="gray" class="layer-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Neutre</button>
+            </div>
+
+            <!-- Tiroir de détails du véhicule sélectionné -->
+            <div id="detailsDrawer" class="hidden absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-96 z-[999] bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-4 transition-all">
+                <div class="flex items-start justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div id="drawerIconWrap" class="w-10 h-10 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center text-lg shrink-0">
+                            <i id="drawerIcon" class="fa-solid fa-car-side"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 id="drawerName" class="font-bold text-sm sm:text-base truncate">Véhicule</h2>
+                            <p id="drawerPlate" class="text-xs text-slate-500 dark:text-slate-400 font-mono">PLAQUE</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span id="drawerStatusBadge" class="px-2 py-0.5 rounded-lg text-[11px] font-semibold">Statut</span>
+                        <button id="closeDrawerBtn" class="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 transition">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                        <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Conducteur</div>
+                        <div id="drawerDriver" class="font-semibold truncate mt-0.5">-</div>
+                    </div>
+                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                        <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Dernière maj</div>
+                        <div id="drawerUpdated" class="font-semibold truncate mt-0.5">-</div>
+                    </div>
+                    <div class="col-span-2 p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-between">
+                        <div>
+                            <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Coordonnées GPS</div>
+                            <div id="drawerCoords" class="font-mono font-medium mt-0.5">-</div>
+                        </div>
+                        <span id="drawerHistoryCount" class="text-[11px] text-slate-500 dark:text-slate-400">0 pts</span>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btnTrackLive" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-satellite-dish"></i>
+                        <span id="btnTrackLiveText">Suivre (GPS)</span>
+                    </button>
+                    <button id="btnCenterVehicle" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-crosshairs"></i>
+                        <span>Centrer</span>
+                    </button>
+                    <button id="btnPickNewPos" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-map-pin text-blue-500"></i>
+                        <span>Déplacer</span>
+                    </button>
+                    <button id="btnEditVehicle" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-pen text-amber-500"></i>
+                        <span>Modifier</span>
+                    </button>
+                    <button id="btnDeleteVehicle" class="col-span-2 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-trash-can"></i>
+                        <span>Supprimer ce véhicule</span>
+                    </button>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- ================= MODALE AJOUT / MODIFICATION ================= -->
+    <div id="vehicleModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <h3 id="modalTitle" class="font-bold text-base flex items-center gap-2">
+                    <i class="fa-solid fa-plus-circle text-blue-600"></i>
+                    <span>Ajouter un véhicule</span>
+                </h3>
+                <button id="closeModalBtn" class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="vehicleForm" class="p-5 space-y-3.5 text-sm">
+                <input type="hidden" id="editVehicleId">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Nom / Modèle *</label>
+                    <input id="vehName" type="text" required placeholder="Ex: Mercedes E200d, Street Glide..." class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Plaque *</label>
+                        <input id="vehPlate" type="text" required placeholder="Ex: 1-ABC-123" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Type</label>
+                        <select id="vehType" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                            <option value="car">Voiture</option>
+                            <option value="moto">Moto</option>
+                            <option value="van">Utilitaire</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Conducteur *</label>
+                        <input id="vehDriver" type="text" required placeholder="Ex: Marc" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Statut</label>
+                        <select id="vehStatus" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
+                            <option value="stopped">À l'arrêt</option>
+                            <option value="moving">En mouvement</option>
+                            <option value="offline">Hors ligne</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="pt-1 border-t border-slate-200 dark:border-slate-800">
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="text-xs font-semibold text-slate-600 dark:text-slate-400">Position GPS *</label>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" id="pickOnMapBtn" class="px-2 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 text-[11px] font-semibold transition">
+                                <i class="fa-solid fa-map-pin mr-1"></i>Carte
+                            </button>
+                            <button type="button" id="useGpsBtn" class="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold transition">
+                                <i class="fa-solid fa-location-crosshairs mr-1"></i>GPS
+                            </button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <input id="vehLat" type="number" step="any" required placeholder="Latitude" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono">
+                        <input id="vehLng" type="number" step="any" required placeholder="Longitude" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono">
+                    </div>
+                </div>
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold transition">Annuler</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-md shadow-blue-600/25 transition">Enregistrer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ================= MODALE CONFIRMATION SUPPRESSION ================= -->
+    <div id="deleteModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-sm p-5 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-red-500/15 text-red-500 flex items-center justify-center text-xl mx-auto mb-3">
+                <i class="fa-solid fa-trash-can"></i>
+            </div>
+            <h3 class="font-bold text-base mb-1">Supprimer ce véhicule ?</h3>
+            <p id="deleteModalText" class="text-xs text-slate-500 dark:text-slate-400 mb-4">Cette action est irréversible.</p>
+            <div class="flex items-center justify-center gap-2">
+                <button id="cancelDeleteBtn" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold transition">Annuler</button>
+                <button id="confirmDeleteBtn" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition">Supprimer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Conteneur Notifications (Toast) -->
+    <div id="toastContainer" class="fixed bottom-4 left-4 z-[3000] flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Leaflet 1.9.4 JS (sans integrity pour éviter tout blocage sandbox) -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- ================= LOGIQUE JAVASCRIPT ================= -->
+    <script>
+        // --- 1. CONSTANTES & ÉTAT ---
+        const DEFAULT_CENTER = [50.744, 3.214]; // Mouscron / Estaimpuis
+        const DEFAULT_ZOOM = 12;
+        const STORAGE_KEY = 'autotrack_pro_vehicles_v1';
+        const FIREBASE_DB_URL = 'https://autotrack-pro1974-default-rtdb.europe-west1.firebasedatabase.app';
+        let firebasePollingInterval = null;
+        let isSyncingFromCloud = false;
+
+        const STATUS_CONFIG = {
+            moving: { label: 'En mouvement', color: '#10b981', badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' },
+            stopped: { label: "À l'arrêt", color: '#f59e0b', badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30' },
+            offline: { label: 'Hors ligne', color: '#64748b', badgeClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/30' }
+        };
+
+        const VEHICLE_ICONS = {
+            car: 'fa-car-side',
+            moto: 'fa-motorcycle',
+            van: 'fa-truck-fast'
+        };
+
+        const TILE_LAYERS = {
+            street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+            satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            gray: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+        };
+
+        let vehicles = [];
+        let map = null;
+        let currentTileLayer = null;
+        let currentLayerKey = 'street';
+        let markers = {};
+        let trails = {};
+        let selectedVehicleId = null;
+        let currentFilter = 'all';
+        let simulationActive = false;
+        let simInterval = null;
+        let liveWatchId = null;
+        let liveTrackedVehicleId = null;
+        let mapPickMode = null; // null | 'form' | 'relocate'
+        let vehicleToDeleteId = null;
+
+        // --- 2. UTILITAIRES ---
+        function escapeHtml(str) {
+            return String(str ?? '').replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[m]);
+        }
+
+        function formatRelativeTime(ts) {
+            if (!ts) return '-';
+            const diff = Math.floor((Date.now() - ts) / 1000);
+            if (diff < 10) return "À l'instant";
+            if (diff < 60) return 'Il y a ' + diff + 's';
+            const mins = Math.floor(diff / 60);
+            if (mins < 60) return 'Il y a ' + mins + ' min';
+            return new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-slate-800 text-white dark:bg-slate-700'
+            };
+            const icons = {
+                success: 'fa-check-circle',
+                error: 'fa-triangle-exclamation',
+                info: 'fa-circle-info'
+            };
+            const toast = document.createElement('div');
+            toast.className = 'px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 transition-all duration-300 ' + (colors[type] || colors.info);
+            toast.innerHTML = '<i class="fa-solid ' + (icons[type] || icons.info) + '"></i><span>' + escapeHtml(message) + '</span>';
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function pushHistoryPoint(v, lat, lng) {
+            if (!Array.isArray(v.history)) v.history = [];
+            v.history.push([lat, lng]);
+            if (v.history.length > 60) v.history.shift();
+        }
+
+        // --- 3. STOCKAGE LOCAL ---
+        function loadVehiclesFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                vehicles = raw ? JSON.parse(raw) : [];
+                if (!Array.isArray(vehicles)) vehicles = [];
+            } catch (e) {
+                vehicles = [];
+            }
+        }
+
+        function saveVehiclesToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
+            } catch (e) {
+                console.warn('Impossible de sauvegarder dans localStorage', e);
+            }
+            if (!isSyncingFromCloud) {
+                syncVehiclesToFirebase();
+            }
+        }
+
+        function setSyncStatus(text, iconClass) {
+            const el = document.getElementById('syncStatus');
+            if (!el) return;
+            el.innerHTML = '<i class="' + iconClass + ' mr-1"></i> ' + escapeHtml(text);
+        }
+
+        async function syncVehiclesToFirebase() {
+            try {
+                const payload = {};
+                vehicles.forEach(v => {
+                    payload[v.id] = v;
+                });
+                const res = await fetch(FIREBASE_DB_URL + '/vehicles.json', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                setSyncStatus('Firebase en direct', 'fa-solid fa-cloud-check text-emerald-500');
+            } catch (e) {
+                setSyncStatus('Hors ligne (local)', 'fa-solid fa-triangle-exclamation text-amber-500');
+            }
+        }
+
+        async function fetchVehiclesFromFirebase() {
+            try {
+                const res = await fetch(FIREBASE_DB_URL + '/vehicles.json?t=' + Date.now());
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const data = await res.json();
+                const remoteList = data ? Object.values(data).filter(v => v && v.id) : [];
+
+                isSyncingFromCloud = true;
+                // Conserver la position locale en cours si ce téléphone suit activement un véhicule
+                if (liveTrackedVehicleId) {
+                    const localTracked = vehicles.find(v => v.id === liveTrackedVehicleId);
+                    vehicles = remoteList.map(rv => rv.id === liveTrackedVehicleId && localTracked ? localTracked : rv);
+                    if (localTracked && !vehicles.some(v => v.id === liveTrackedVehicleId)) {
+                        vehicles.unshift(localTracked);
+                    }
+                } else {
+                    vehicles = remoteList;
+                }
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(vehicles));
+                isSyncingFromCloud = false;
+
+                renderMarkers();
+                renderVehicleList();
+                updateKPIs();
+                if (selectedVehicleId) {
+                    const sel = vehicles.find(v => v.id === selectedVehicleId);
+                    if (sel) updateDetailsDrawer(sel);
+                }
+                setSyncStatus('Firebase en direct', 'fa-solid fa-cloud-check text-emerald-500');
+            } catch (e) {
+                isSyncingFromCloud = false;
+                setSyncStatus('Erreur règles Firebase', 'fa-solid fa-lock text-red-500');
+            }
+        }
+
+        function startFirebasePolling() {
+            fetchVehiclesFromFirebase();
+            if (firebasePollingInterval) clearInterval(firebasePollingInterval);
+            firebasePollingInterval = setInterval(fetchVehiclesFromFirebase, 2500);
+        }
+
+        // --- 4. CARTE LEAFLET ---
+        function initMap() {
+            const mapEl = document.getElementById('map');
+            if (!mapEl || typeof L === 'undefined') {
+                showToast('La librairie cartographique Leaflet est indisponible.', 'error');
+                return;
+            }
+            map = L.map('map', { zoomControl: true }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+            setBaseLayer('street');
+
+            map.on('click', (e) => {
+                if (!mapPickMode) return;
+                const lat = Number(e.latlng.lat.toFixed(6));
+                const lng = Number(e.latlng.lng.toFixed(6));
+                if (mapPickMode === 'form') {
+                    document.getElementById('vehLat').value = lat;
+                    document.getElementById('vehLng').value = lng;
+                    document.getElementById('vehicleModal').classList.remove('hidden');
+                    stopMapPickMode();
+                    showToast('Position sélectionnée sur la carte.', 'success');
+                } else if (mapPickMode === 'relocate' && selectedVehicleId) {
+                    const v = vehicles.find(x => x.id === selectedVehicleId);
+                    if (v) {
+                        v.lat = lat;
+                        v.lng = lng;
+                        v.lastUpdate = Date.now();
+                        pushHistoryPoint(v, lat, lng);
+                        saveVehiclesToStorage();
+                        renderMarkers();
+                        renderVehicleList();
+                        updateDetailsDrawer(v);
+                        showToast('Position de ' + v.name + ' mise à jour.', 'success');
+                    }
+                    stopMapPickMode();
+                }
+            });
+
+            setTimeout(() => map.invalidateSize(), 200);
+            window.addEventListener('resize', () => {
+                if (map) map.invalidateSize();
+            });
+        }
+
+        function setBaseLayer(key) {
+            if (!map || !TILE_LAYERS[key]) return;
+            currentLayerKey = key;
+            if (currentTileLayer) {
+                map.removeLayer(currentTileLayer);
+            }
+            currentTileLayer = L.tileLayer(TILE_LAYERS[key], {
+                maxZoom: 19,
+                attribution: '&copy; Esri ArcGIS'
+            }).addTo(map);
+
+            const mapEl = document.getElementById('map');
+            if (key === 'satellite') {
+                mapEl.classList.remove('map-filter-dark');
+            } else {
+                mapEl.classList.add('map-filter-dark');
+            }
+
+            document.querySelectorAll('.layer-btn').forEach(btn => {
+                const active = btn.dataset.layer === key;
+                btn.className = active
+                    ? 'layer-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white transition'
+                    : 'layer-btn px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition';
+            });
+        }
+
+        function startMapPickMode(mode) {
+            mapPickMode = mode;
+            const mapEl = document.getElementById('map');
+            mapEl.classList.add('pick-cursor');
+            document.getElementById('pickModeText').textContent =
+                mode === 'relocate' ? 'Cliquez sur la carte pour déplacer le véhicule' : 'Cliquez sur la carte pour choisir la position';
+            document.getElementById('pickModeBanner').classList.remove('hidden');
+            if (mode === 'form') {
+                document.getElementById('vehicleModal').classList.add('hidden');
+            }
+        }
+
+        function stopMapPickMode() {
+            mapPickMode = null;
+            document.getElementById('map').classList.remove('pick-cursor');
+            document.getElementById('pickModeBanner').classList.add('hidden');
+        }
+
+        // --- 5. RENDU MARQUEURS, TRACÉS, LISTE & KPI ---
+        function renderMarkers() {
+            if (!map) return;
+            const validIds = new Set(vehicles.map(v => v.id));
+
+            Object.keys(markers).forEach(id => {
+                if (!validIds.has(id)) {
+                    map.removeLayer(markers[id]);
+                    delete markers[id];
+                }
+            });
+            Object.keys(trails).forEach(id => {
+                if (!validIds.has(id)) {
+                    map.removeLayer(trails[id]);
+                    delete trails[id];
+                }
+            });
+
+            vehicles.forEach(v => {
+                const st = STATUS_CONFIG[v.status] || STATUS_CONFIG.offline;
+                const iconClass = VEHICLE_ICONS[v.type] || 'fa-car-side';
+                const pulseClass = v.status === 'moving' ? 'marker-pulse' : '';
+                const selectedRing = v.id === selectedVehicleId ? 'ring-4 ring-blue-500/60 scale-110' : '';
+
+                const customIcon = L.divIcon({
+                    className: '',
+                    html: '<div class="relative flex items-center justify-center w-9 h-9 rounded-full text-white shadow-lg border-2 border-white transition-transform ' + pulseClass + ' ' + selectedRing + '" style="background:' + st.color + '; color:' + st.color + ';">' +
+                          '<i class="fa-solid ' + iconClass + ' text-white text-sm"></i>' +
+                          '</div>',
+                    iconSize: [36, 36],
+                    iconAnchor: [18, 18]
+                });
+
+                if (markers[v.id]) {
+                    markers[v.id].setLatLng([v.lat, v.lng]);
+                    markers[v.id].setIcon(customIcon);
+                } else {
+                    const m = L.marker([v.lat, v.lng], { icon: customIcon }).addTo(map);
+                    m.on('click', () => selectVehicle(v.id, false));
+                    markers[v.id] = m;
+                }
+
+                if (Array.isArray(v.history) && v.history.length > 1) {
+                    if (trails[v.id]) {
+                        trails[v.id].setLatLngs(v.history);
+                    } else {
+                        trails[v.id] = L.polyline(v.history, {
+                            color: st.color,
+                            weight: 3,
+                            opacity: 0.7,
+                            dashArray: v.status === 'moving' ? null : '5, 6'
+                        }).addTo(map);
+                    }
+                }
+            });
+        }
+
+        function updateKPIs() {
+            document.getElementById('kpiTotal').textContent = vehicles.length;
+            document.getElementById('kpiMoving').textContent = vehicles.filter(v => v.status === 'moving').length;
+            document.getElementById('kpiStopped').textContent = vehicles.filter(v => v.status === 'stopped').length;
+            document.getElementById('kpiOffline').textContent = vehicles.filter(v => v.status === 'offline').length;
+        }
+
+        function renderVehicleList() {
+            const container = document.getElementById('vehicleList');
+            const query = (document.getElementById('searchInput').value || '').toLowerCase().trim();
+
+            const filtered = vehicles.filter(v => {
+                const matchFilter = currentFilter === 'all' || v.status === currentFilter;
+                const matchQuery = !query ||
+                    (v.name || '').toLowerCase().includes(query) ||
+                    (v.plate || '').toLowerCase().includes(query) ||
+                    (v.driver || '').toLowerCase().includes(query);
+                return matchFilter && matchQuery;
+            });
+
+            if (vehicles.length === 0) {
+                container.innerHTML =
+                    '<div class="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500 dark:text-slate-400">' +
+                    '<div class="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-2xl mb-3 text-slate-400">' +
+                    '<i class="fa-solid fa-car-side"></i></div>' +
+                    '<p class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1">Aucun véhicule</p>' +
+                    '<p class="text-xs mb-4">Ajoutez votre premier véhicule pour commencer à le suivre sur la carte.</p>' +
+                    '<button type="button" id="emptyAddBtn" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-md transition">' +
+                    '<i class="fa-solid fa-plus mr-1.5"></i>Ajouter mon premier véhicule</button>' +
+                    '</div>';
+                const emptyBtn = document.getElementById('emptyAddBtn');
+                if (emptyBtn) emptyBtn.addEventListener('click', openAddModal);
+                return;
+            }
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="text-center py-8 text-xs text-slate-500 dark:text-slate-400">Aucun véhicule ne correspond à votre recherche.</div>';
+                return;
+            }
+
+            container.innerHTML = filtered.map(v => {
+                const st = STATUS_CONFIG[v.status] || STATUS_CONFIG.offline;
+                const iconClass = VEHICLE_ICONS[v.type] || 'fa-car-side';
+                const isSelected = v.id === selectedVehicleId;
+                const activeCls = isSelected
+                    ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-900/20'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-400/50';
+                return '<button type="button" data-id="' + escapeHtml(v.id) + '" class="veh-card w-full text-left p-3 rounded-xl border transition flex items-center gap-3 ' + activeCls + '">' +
+                    '<div class="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0 shadow-sm" style="background:' + st.color + ';">' +
+                    '<i class="fa-solid ' + iconClass + ' text-sm"></i></div>' +
+                    '<div class="min-w-0 flex-1">' +
+                    '<div class="flex items-center justify-between gap-2">' +
+                    '<span class="font-semibold text-xs truncate">' + escapeHtml(v.name) + '</span>' +
+                    '<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold shrink-0 ' + st.badgeClass + '">' + st.label + '</span>' +
+                    '</div>' +
+                    '<div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between mt-0.5">' +
+                    '<span class="font-mono">' + escapeHtml(v.plate) + '</span>' +
+                    '<span class="truncate ml-2"><i class="fa-regular fa-user mr-1"></i>' + escapeHtml(v.driver) + '</span>' +
+                    '</div></div></button>';
+            }).join('');
+
+            container.querySelectorAll('.veh-card').forEach(btn => {
+                btn.addEventListener('click', () => selectVehicle(btn.dataset.id, true));
+            });
+        }
+
+        function updateDetailsDrawer(v) {
+            const drawer = document.getElementById('detailsDrawer');
+            if (!v) {
+                drawer.classList.add('hidden');
+                return;
+            }
+            const st = STATUS_CONFIG[v.status] || STATUS_CONFIG.offline;
+            document.getElementById('drawerIcon').className = 'fa-solid ' + (VEHICLE_ICONS[v.type] || 'fa-car-side');
+            document.getElementById('drawerName').textContent = v.name;
+            document.getElementById('drawerPlate').textContent = v.plate;
+            document.getElementById('drawerDriver').textContent = v.driver;
+            document.getElementById('drawerUpdated').textContent = formatRelativeTime(v.lastUpdate);
+            document.getElementById('drawerCoords').textContent = Number(v.lat).toFixed(5) + ', ' + Number(v.lng).toFixed(5);
+            document.getElementById('drawerHistoryCount').textContent = (v.history ? v.history.length : 1) + ' pts';
+
+            const badge = document.getElementById('drawerStatusBadge');
+            badge.textContent = st.label;
+            badge.className = 'px-2 py-0.5 rounded-lg text-[11px] font-semibold ' + st.badgeClass;
+
+            const isTracking = liveTrackedVehicleId === v.id;
+            const trackBtn = document.getElementById('btnTrackLive');
+            const trackText = document.getElementById('btnTrackLiveText');
+            if (isTracking) {
+                trackBtn.className = 'px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition';
+                trackText.textContent = 'Arrêter GPS';
+            } else {
+                trackBtn.className = 'px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition';
+                trackText.textContent = 'Suivre (GPS)';
+            }
+
+            drawer.classList.remove('hidden');
+        }
+
+        function selectVehicle(id, centerOnMap = false) {
+            selectedVehicleId = id;
+            const v = vehicles.find(x => x.id === id);
+            renderMarkers();
+            renderVehicleList();
+            updateDetailsDrawer(v);
+            if (v && centerOnMap && map) {
+                map.setView([v.lat, v.lng], Math.max(map.getZoom(), 14), { animate: true });
+            }
+            if (window.innerWidth < 1024) {
+                document.getElementById('sidebar').classList.add('-translate-x-full');
+            }
+        }
+
+        // --- 6. MODALE AJOUT / MODIFICATION ---
+        function openAddModal() {
+            document.getElementById('editVehicleId').value = '';
+            document.getElementById('modalTitle').innerHTML = '<i class="fa-solid fa-plus-circle text-blue-600"></i><span>Ajouter un véhicule</span>';
+            document.getElementById('vehicleForm').reset();
+            const c = map ? map.getCenter() : { lat: DEFAULT_CENTER[0], lng: DEFAULT_CENTER[1] };
+            document.getElementById('vehLat').value = c.lat.toFixed(6);
+            document.getElementById('vehLng').value = c.lng.toFixed(6);
+            document.getElementById('vehicleModal').classList.remove('hidden');
+        }
+
+        function openEditModal(id) {
+            const v = vehicles.find(veh => veh.id === id);
+            if (!v) return;
+            document.getElementById('editVehicleId').value = v.id;
+            document.getElementById('modalTitle').innerHTML = '<i class="fa-solid fa-pen text-amber-500"></i><span>Modifier le véhicule</span>';
+            document.getElementById('vehName').value = v.name;
+            document.getElementById('vehPlate').value = v.plate;
+            document.getElementById('vehType').value = v.type;
+            document.getElementById('vehDriver').value = v.driver;
+            document.getElementById('vehStatus').value = v.status;
+            document.getElementById('vehLat').value = v.lat;
+            document.getElementById('vehLng').value = v.lng;
+            document.getElementById('vehicleModal').classList.remove('hidden');
+        }
+
+        function closeVehicleModal() {
+            document.getElementById('vehicleModal').classList.add('hidden');
+        }
+
+        // --- 7. SUIVI GPS EN DIRECT & SIMULATION ---
+        function stopLiveTracking() {
+            if (liveWatchId !== null && navigator.geolocation) {
+                navigator.geolocation.clearWatch(liveWatchId);
+            }
+            liveWatchId = null;
+            liveTrackedVehicleId = null;
+        }
+
+        function toggleLiveTracking(vehicleId) {
+            if (liveTrackedVehicleId === vehicleId) {
+                stopLiveTracking();
+                const v = vehicles.find(x => x.id === vehicleId);
+                updateDetailsDrawer(v);
+                showToast('Suivi GPS en direct arrêté.', 'info');
+                return;
+            }
+            if (!navigator.geolocation) {
+                showToast("La géolocalisation n'est pas supportée par ce navigateur.", 'error');
+                return;
+            }
+            const v = vehicles.find(x => x.id === vehicleId);
+            if (!v) return;
+            stopLiveTracking();
+            liveTrackedVehicleId = vehicleId;
+            v.status = 'moving';
+            saveVehiclesToStorage();
+            updateKPIs();
+            updateDetailsDrawer(v);
+            showToast('Suivi GPS en direct activé pour ' + v.name + '.', 'success');
+
+            liveWatchId = navigator.geolocation.watchPosition(
+                (pos) => {
+                    const target = vehicles.find(veh => veh.id === liveTrackedVehicleId);
+                    if (!target) return;
+                    const lat = Number(pos.coords.latitude.toFixed(6));
+                    const lng = Number(pos.coords.longitude.toFixed(6));
+                    target.lat = lat;
+                    target.lng = lng;
+                    target.status = 'moving';
+                    target.lastUpdate = Date.now();
+                    pushHistoryPoint(target, lat, lng);
+                    saveVehiclesToStorage();
+                    renderMarkers();
+                    renderVehicleList();
+                    updateKPIs();
+                    if (selectedVehicleId === target.id) updateDetailsDrawer(target);
+                    if (map) map.panTo([lat, lng], { animate: true, duration: 0.5 });
+                },
+                (err) => {
+                    stopLiveTracking();
+                    updateDetailsDrawer(vehicles.find(x => x.id === vehicleId));
+                    showToast('Erreur GPS : ' + err.message, 'error');
+                },
+                { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+            );
+        }
+
+        function toggleSimulation() {
+            simulationActive = !simulationActive;
+            const icon = document.getElementById('simIcon');
+            const text = document.getElementById('simText');
+            if (simulationActive) {
+                icon.className = 'fa-solid fa-pause text-emerald-500';
+                text.textContent = 'Simulation ON';
+                simInterval = setInterval(() => {
+                    let changed = false;
+                    vehicles.forEach(v => {
+                        if (v.status === 'moving' && v.id !== liveTrackedVehicleId) {
+                            v.lat = Number((v.lat + (Math.random() - 0.5) * 0.0025).toFixed(6));
+                            v.lng = Number((v.lng + (Math.random() - 0.5) * 0.0035).toFixed(6));
+                            v.lastUpdate = Date.now();
+                            pushHistoryPoint(v, v.lat, v.lng);
+                            changed = true;
+                        }
+                    });
+                    if (changed) {
+                        saveVehiclesToStorage();
+                        renderMarkers();
+                        renderVehicleList();
+                        if (selectedVehicleId) {
+                            const sel = vehicles.find(x => x.id === selectedVehicleId);
+                            if (sel) {
+                                updateDetailsDrawer(sel);
+                                if (map) map.panTo([sel.lat, sel.lng], { animate: true, duration: 0.5 });
+                            }
+                        }
+                    }
+                }, 2000);
+                showToast('Simulation activée pour les véhicules en mouvement.', 'success');
+            } else {
+                icon.className = 'fa-solid fa-play text-slate-500 dark:text-slate-400';
+                text.textContent = 'Simulation OFF';
+                if (simInterval) clearInterval(simInterval);
+                simInterval = null;
+                showToast('Simulation arrêtée.', 'info');
+            }
+        }
+
+        // --- 8. ÉCOUTEURS D'ÉVÉNEMENTS ---
+        function bindEvents() {
+            document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+                document.getElementById('sidebar').classList.toggle('-translate-x-full');
+            });
+
+            document.getElementById('themeToggleBtn').addEventListener('click', () => {
+                const html = document.documentElement;
+                html.classList.toggle('dark');
+                const isDark = html.classList.contains('dark');
+                document.getElementById('themeIcon').className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+            });
+
+            document.getElementById('addVehicleBtn').addEventListener('click', openAddModal);
+            document.getElementById('closeModalBtn').addEventListener('click', closeVehicleModal);
+            document.getElementById('cancelModalBtn').addEventListener('click', closeVehicleModal);
+            document.getElementById('toggleSimBtn').addEventListener('click', toggleSimulation);
+
+            document.getElementById('searchInput').addEventListener('input', renderVehicleList);
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    currentFilter = btn.dataset.filter;
+                    document.querySelectorAll('.filter-btn').forEach(b => {
+                        b.className = b.dataset.filter === currentFilter
+                            ? 'filter-btn active px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white transition whitespace-nowrap'
+                            : 'filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap';
+                    });
+                    renderVehicleList();
+                });
+            });
+
+            document.querySelectorAll('.layer-btn').forEach(btn => {
+                btn.addEventListener('click', () => setBaseLayer(btn.dataset.layer));
+            });
+
+            document.getElementById('fitAllBtn').addEventListener('click', () => {
+                if (!map) return;
+                if (vehicles.length === 0) {
+                    map.setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+                    return;
+                }
+                const bounds = L.latLngBounds(vehicles.map(v => [v.lat, v.lng]));
+                map.fitBounds(bounds.pad(0.25), { maxZoom: 15 });
+            });
+
+            document.getElementById('closeDrawerBtn').addEventListener('click', () => {
+                selectedVehicleId = null;
+                document.getElementById('detailsDrawer').classList.add('hidden');
+                renderMarkers();
+                renderVehicleList();
+            });
+
+            document.getElementById('btnTrackLive').addEventListener('click', () => {
+                if (selectedVehicleId) toggleLiveTracking(selectedVehicleId);
+            });
+
+            document.getElementById('btnCenterVehicle').addEventListener('click', () => {
+                const v = vehicles.find(x => x.id === selectedVehicleId);
+                if (v && map) map.setView([v.lat, v.lng], 15, { animate: true });
+            });
+
+            document.getElementById('btnPickNewPos').addEventListener('click', () => {
+                if (selectedVehicleId) startMapPickMode('relocate');
+            });
+
+            document.getElementById('btnEditVehicle').addEventListener('click', () => {
+                if (selectedVehicleId) openEditModal(selectedVehicleId);
+            });
+
+            document.getElementById('btnDeleteVehicle').addEventListener('click', () => {
+                const v = vehicles.find(x => x.id === selectedVehicleId);
+                if (!v) return;
+                vehicleToDeleteId = v.id;
+                document.getElementById('deleteModalText').textContent = 'Voulez-vous vraiment supprimer ' + v.name + ' (' + v.plate + ') ?';
+                document.getElementById('deleteModal').classList.remove('hidden');
+            });
+
+            document.getElementById('cancelDeleteBtn').addEventListener('click', () => {
+                vehicleToDeleteId = null;
+                document.getElementById('deleteModal').classList.add('hidden');
+            });
+
+            document.getElementById('confirmDeleteBtn').addEventListener('click', () => {
+                if (!vehicleToDeleteId) return;
+                const idToDelete = vehicleToDeleteId;
+                if (liveTrackedVehicleId === idToDelete) stopLiveTracking();
+                vehicles = vehicles.filter(v => v.id !== idToDelete);
+                saveVehiclesToStorage();
+                if (selectedVehicleId === idToDelete) {
+                    selectedVehicleId = null;
+                    document.getElementById('detailsDrawer').classList.add('hidden');
+                }
+                vehicleToDeleteId = null;
+                document.getElementById('deleteModal').classList.add('hidden');
+                renderMarkers();
+                renderVehicleList();
+                updateKPIs();
+                showToast('Véhicule supprimé.', 'info');
+            });
+
+            document.getElementById('pickOnMapBtn').addEventListener('click', () => startMapPickMode('form'));
+            document.getElementById('cancelPickBtn').addEventListener('click', () => {
+                const wasForm = mapPickMode === 'form';
+                stopMapPickMode();
+                if (wasForm) document.getElementById('vehicleModal').classList.remove('hidden');
+            });
+
+            document.getElementById('useGpsBtn').addEventListener('click', () => {
+                if (!navigator.geolocation) {
+                    showToast('Géolocalisation non disponible.', 'error');
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        document.getElementById('vehLat').value = pos.coords.latitude.toFixed(6);
+                        document.getElementById('vehLng').value = pos.coords.longitude.toFixed(6);
+                        showToast('Position GPS récupérée.', 'success');
+                    },
+                    (err) => showToast('Impossible d’obtenir le GPS : ' + err.message, 'error'),
+                    { enableHighAccuracy: true, timeout: 10000 }
+                );
+            });
+
+            document.getElementById('vehicleForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const editId = document.getElementById('editVehicleId').value;
+                const name = document.getElementById('vehName').value.trim();
+                const plate = document.getElementById('vehPlate').value.trim().toUpperCase();
+                const type = document.getElementById('vehType').value;
+                const driver = document.getElementById('vehDriver').value.trim();
+                const status = document.getElementById('vehStatus').value;
+                const lat = parseFloat(document.getElementById('vehLat').value);
+                const lng = parseFloat(document.getElementById('vehLng').value);
+
+                if (Number.isNaN(lat) || Number.isNaN(lng)) {
+                    showToast('Coordonnées GPS invalides.', 'error');
+                    return;
+                }
+
+                if (editId) {
+                    const v = vehicles.find(veh => veh.id === editId);
+                    if (v) {
+                        Object.assign(v, { name, plate, type, driver, status, lat, lng, lastUpdate: Date.now() });
+                        pushHistoryPoint(v, lat, lng);
+                        saveVehiclesToStorage();
+                        renderMarkers();
+                        renderVehicleList();
+                        updateKPIs();
+                        selectVehicle(v.id, true);
+                        showToast(name + ' a été mis à jour.', 'success');
+                    }
+                } else {
+                    const newVeh = {
+                        id: 'v_' + Date.now(),
+                        name, plate, type, driver, status, lat, lng,
+                        history: [[lat, lng]],
+                        lastUpdate: Date.now()
+                    };
+                    vehicles.unshift(newVeh);
+                    saveVehiclesToStorage();
+                    renderMarkers();
+                    renderVehicleList();
+                    updateKPIs();
+                    selectVehicle(newVeh.id, true);
+                    showToast(name + ' a été ajouté à votre flotte.', 'success');
+                }
+                closeVehicleModal();
+            });
+        }
+
+        // --- 9. INITIALISATION ---
+        window.addEventListener('load', () => {
+            loadVehiclesFromStorage();
+            initMap();
+            bindEvents();
+            renderMarkers();
+            renderVehicleList();
+            updateKPIs();
+            startFirebasePolling();
+        });
+    </script>
+</body>
+</html>
