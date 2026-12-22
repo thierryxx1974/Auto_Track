@@ -110,6 +110,11 @@
                 <span>À l'arrêt</span>
                 <span id="kpiStopped" class="font-bold">0</span>
             </div>
+            <div class="px-3 py-1.5 rounded-xl bg-violet-500/10 border border-violet-500/25 flex items-center gap-2 text-xs font-medium text-violet-700 dark:text-violet-400">
+                <span class="w-2 h-2 rounded-full bg-violet-500"></span>
+                <span>En pause</span>
+                <span id="kpiPaused" class="font-bold">0</span>
+            </div>
             <div class="px-3 py-1.5 rounded-xl bg-slate-500/10 border border-slate-500/25 flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-400">
                 <span class="w-2 h-2 rounded-full bg-slate-500"></span>
                 <span>Hors ligne</span>
@@ -147,6 +152,7 @@
                 <div class="flex items-center gap-1 overflow-x-auto pb-0.5">
                     <button data-filter="all" class="filter-btn active px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-600 text-white transition whitespace-nowrap">Tous</button>
                     <button data-filter="moving" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">En mouvement</button>
+                    <button data-filter="paused" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">En pause</button>
                     <button data-filter="stopped" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">À l'arrêt</button>
                     <button data-filter="offline" class="filter-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition whitespace-nowrap">Hors ligne</button>
                 </div>
@@ -233,6 +239,10 @@
                         <i class="fa-solid fa-satellite-dish"></i>
                         <span id="btnTrackLiveText">Suivre (GPS)</span>
                     </button>
+                    <button id="btnTogglePause" class="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i id="btnTogglePauseIcon" class="fa-solid fa-pause"></i>
+                        <span id="btnTogglePauseText">Mettre en pause</span>
+                    </button>
                     <button id="btnCenterVehicle" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
                         <i class="fa-solid fa-crosshairs"></i>
                         <span>Centrer</span>
@@ -241,7 +251,7 @@
                         <i class="fa-solid fa-map-pin text-blue-500"></i>
                         <span>Déplacer</span>
                     </button>
-                    <button id="btnEditVehicle" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                    <button id="btnEditVehicle" class="col-span-2 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
                         <i class="fa-solid fa-pen text-amber-500"></i>
                         <span>Modifier</span>
                     </button>
@@ -303,6 +313,7 @@
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Statut</label>
                         <select id="vehStatus" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm">
                             <option value="stopped">À l'arrêt</option>
+                            <option value="paused">En pause</option>
                             <option value="moving">En mouvement</option>
                             <option value="offline">Hors ligne</option>
                         </select>
@@ -390,6 +401,7 @@
 
         const STATUS_CONFIG = {
             moving: { label: 'En mouvement', color: '#10b981', badgeClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30' },
+            paused: { label: 'En pause', color: '#8b5cf6', badgeClass: 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border border-violet-500/30' },
             stopped: { label: "À l'arrêt", color: '#f59e0b', badgeClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30' },
             offline: { label: 'Hors ligne', color: '#64748b', badgeClass: 'bg-slate-500/15 text-slate-600 dark:text-slate-400 border border-slate-500/30' }
         };
@@ -952,6 +964,7 @@
         function updateKPIs() {
             document.getElementById('kpiTotal').textContent = vehicles.length;
             document.getElementById('kpiMoving').textContent = vehicles.filter(v => v.status === 'moving').length;
+            document.getElementById('kpiPaused').textContent = vehicles.filter(v => v.status === 'paused').length;
             document.getElementById('kpiStopped').textContent = vehicles.filter(v => v.status === 'stopped').length;
             document.getElementById('kpiOffline').textContent = vehicles.filter(v => v.status === 'offline').length;
         }
@@ -1044,6 +1057,19 @@
             } else {
                 trackBtn.className = 'px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition';
                 trackText.textContent = 'Suivre (GPS)';
+            }
+
+            const pauseBtn = document.getElementById('btnTogglePause');
+            const pauseIcon = document.getElementById('btnTogglePauseIcon');
+            const pauseText = document.getElementById('btnTogglePauseText');
+            if (v.status === 'paused') {
+                pauseBtn.className = 'px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition';
+                pauseIcon.className = 'fa-solid fa-play';
+                pauseText.textContent = 'Reprendre';
+            } else {
+                pauseBtn.className = 'px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition';
+                pauseIcon.className = 'fa-solid fa-pause';
+                pauseText.textContent = 'En pause';
             }
 
             drawer.classList.remove('hidden');
@@ -1140,8 +1166,17 @@
             if (liveTrackedVehicleId === vehicleId) {
                 stopLiveTracking();
                 const v = vehicles.find(x => x.id === vehicleId);
-                updateDetailsDrawer(v);
-                showToast('Suivi GPS en direct arrêté.', 'info');
+                if (v) {
+                    v.status = 'paused';
+                    v.speed = 0;
+                    v.lastUpdate = Date.now();
+                    saveVehiclesToStorage();
+                    renderMarkers();
+                    renderVehicleList();
+                    updateKPIs();
+                    updateDetailsDrawer(v);
+                }
+                showToast('Suivi GPS en direct arrêté (véhicule en pause).', 'info');
                 return;
             }
             if (!navigator.geolocation) {
@@ -1178,7 +1213,7 @@
                     if (movedKm < AUTO_MOVE_THRESHOLD_KM) {
                         if (!isAutoPaused && (nowTs - lastMovedAt) >= AUTO_PAUSE_DELAY_MS) {
                             isAutoPaused = true;
-                            target.status = 'stopped';
+                            target.status = 'paused';
                             target.speed = 0;
                             target.lastUpdate = nowTs;
                             releaseWakeLock();
@@ -1337,6 +1372,25 @@
 
             document.getElementById('btnTrackLive').addEventListener('click', () => {
                 if (selectedVehicleId) toggleLiveTracking(selectedVehicleId);
+            });
+
+            document.getElementById('btnTogglePause').addEventListener('click', () => {
+                const v = vehicles.find(x => x.id === selectedVehicleId);
+                if (!v) return;
+                if (v.status === 'paused') {
+                    v.status = 'moving';
+                    showToast(v.name + ' remis en mouvement.', 'success');
+                } else {
+                    v.status = 'paused';
+                    v.speed = 0;
+                    showToast(v.name + ' mis en pause.', 'info');
+                }
+                v.lastUpdate = Date.now();
+                saveVehiclesToStorage();
+                renderMarkers();
+                renderVehicleList();
+                updateKPIs();
+                updateDetailsDrawer(v);
             });
 
             document.getElementById('btnCenterVehicle').addEventListener('click', () => {
