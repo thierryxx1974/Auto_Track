@@ -238,6 +238,10 @@
                         <i class="fa-solid fa-pen text-amber-500"></i>
                         <span>Modifier</span>
                     </button>
+                    <button id="btnExportGpx" class="col-span-2 px-3 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-file-arrow-down"></i>
+                        <span>Exporter le GPX du mois</span>
+                    </button>
                     <button id="btnDeleteVehicle" class="col-span-2 px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
                         <i class="fa-solid fa-trash-can"></i>
                         <span>Supprimer ce véhicule</span>
@@ -379,6 +383,7 @@
         let simInterval = null;
         let liveWatchId = null;
         let liveTrackedVehicleId = null;
+        let wakeLockSentinel = null;
         let mapPickMode = null; // null | 'form' | 'relocate'
         let vehicleToDeleteId = null;
 
@@ -428,13 +433,102 @@
             if (v.history.length > 60) v.history.shift();
         }
 
-        // --- 3. STOCKAGE LOCAL ---
+        function getTodayKeys() {
+            const now = new Date();
+            const yyyy = now.getFullYear();
+            const mm = String(now.getMonth() + 1).padStart(2, '0');
+            const dd = String(now.getDate()).padStart(2, '0');
+            return { monthKey: yyyy + '-' + mm, dayKey: yyyy + '-' + mm + '-' + dd, iso: now.toISOString() };
+        }
+
+        async function recordTrackPointToFirebase(vehicleId, lat, lng) {
+            const { monthKey, dayKey, iso } = getTodayKeys();
+            try {
+                await fetch(FIREBASE_DB_URL + '/tracks/' + encodeURIComponent(vehicleId) + '/' + monthKey + '/' + dayKey + '.json', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ lat: Number(lat), lng: Number(lng), ts: Date.now(), iso: iso })
+                });
+            } catch (e) {
+                console.warn('Impossible d’enregistrer le point du parcours :', e);
+            }
+        }
+
+        async function exportMonthlyGpx(vehicleId) {
+            const v = vehicles.find(x => x.id === vehicleId);
+            if (!v) return;
+            const { monthKey } = getTodayKeys();
+            showToast('Préparation du GPX de ' + monthKey + '...', 'info');
+            try {
+                const res = await fetch(FIREBASE_DB_URL + '/tracks/' + encodeURIComponent(vehicleId) + '/' + monthKey + '.json?t=' + Date.now());
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const monthData = await res.json();
+                if (!monthData || typeof monthData !== 'object') {
+                    showToast('Aucun parcours enregistré pour ce mois (' + monthKey + ').', 'info');
+                    return;
+                }
+
+                const dayKeys = Object.keys(monthData).sort();
+                let segsXml = '';
+                let totalPts = 0;
+
+                dayKeys.forEach(day => {
+                    const entries = monthData[day];
+                    if (!entries || typeof entries !== 'object') return;
+                    const pts = Object.values(entries)
+                        .filter(p => p && typeof p.lat === 'number' && typeof p.lng === 'number')
+                        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+                    if (pts.length === 0) return;
+
+                    segsXml += '    <trkseg>\n';
+                    pts.forEach(p => {
+                        const timeTag = p.iso ? '<time>' + p.iso + '</time>' : '';
+                        segsXml += '      <trkpt lat="' + p.lat.toFixed(6) + '" lon="' + p.lng.toFixed(6) + '">' + timeTag + '</trkpt>\n';
+                        totalPts++;
+                    });
+                    segsXml += '    </trkseg>\n';
+                });
+
+                if (totalPts === 0) {
+                    showToast('Aucun point GPS valide pour ' + monthKey + '.', 'info');
+                    return;
+                }
+
+                const safeName = (v.name || 'vehicule').replace(/[^a-zA-Z0-9_-]/g, '_');
+                const gpxContent =
+                    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+                    '<gpx version="1.1" creator="AutoTrack Pro" xmlns="http://www.topografix.com/GPX/1/1">\n' +
+                    '  <metadata>\n' +
+                    '    <name>' + escapeHtml(v.name) + ' - ' + monthKey + '</name>\n' +
+                    '  </metadata>\n' +
+                    '  <trk>\n' +
+                    '    <name>' + escapeHtml(v.name) + ' (' + escapeHtml(v.plate || '') + ') - ' + monthKey + '</name>\n' +
+                    segsXml +
+                    '  </trk>\n' +
+                    '</gpx>';
+
+                const blob = new Blob([gpxContent], { type: 'application/gpx+xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'AutoTrack_' + safeName + '_' + monthKey + '.gpx';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('GPX téléchargé (' + totalPts + ' points).', 'success');
+            } catch (e) {
+                showToast('Erreur export GPX. Vérifiez les règles Firebase "tracks".', 'error');
+            }
+        }
+
         function loadVehiclesFromStorage() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEY);
-                vehicles = raw ? JSON.parse(raw) : [];
-                if (!Array.isArray(vehicles)) vehicles = [];
+                const parsed = raw ? JSON.parse(raw) : [];
+                vehicles = Array.isArray(parsed) ? parsed : [];
             } catch (e) {
+                console.warn('Impossible de charger depuis localStorage', e);
                 vehicles = [];
             }
         }
@@ -803,12 +897,42 @@
         }
 
         // --- 7. SUIVI GPS EN DIRECT & SIMULATION ---
+        async function requestWakeLock() {
+            if (!('wakeLock' in navigator)) return;
+            try {
+                wakeLockSentinel = await navigator.wakeLock.request('screen');
+                wakeLockSentinel.addEventListener('release', () => {
+                    wakeLockSentinel = null;
+                });
+            } catch (err) {
+                console.warn('Wake Lock non disponible :', err);
+            }
+        }
+
+        async function releaseWakeLock() {
+            if (wakeLockSentinel) {
+                try {
+                    await wakeLockSentinel.release();
+                } catch (err) {
+                    console.warn('Erreur libération Wake Lock :', err);
+                }
+                wakeLockSentinel = null;
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && liveTrackedVehicleId && !wakeLockSentinel) {
+                requestWakeLock();
+            }
+        });
+
         function stopLiveTracking() {
             if (liveWatchId !== null && navigator.geolocation) {
                 navigator.geolocation.clearWatch(liveWatchId);
             }
             liveWatchId = null;
             liveTrackedVehicleId = null;
+            releaseWakeLock();
         }
 
         function toggleLiveTracking(vehicleId) {
@@ -827,15 +951,16 @@
             if (!v) return;
             stopLiveTracking();
             liveTrackedVehicleId = vehicleId;
+            requestWakeLock();
             v.status = 'moving';
             saveVehiclesToStorage();
             updateKPIs();
             updateDetailsDrawer(v);
-            showToast('Suivi GPS en direct activé pour ' + v.name + '.', 'success');
+            showToast('Suivi GPS activé (écran maintenu allumé) pour ' + v.name + '.', 'success');
 
             liveWatchId = navigator.geolocation.watchPosition(
                 (pos) => {
-                    const target = vehicles.find(veh => veh.id === liveTrackedVehicleId);
+                    const target = vehicles.find(x => x.id === liveTrackedVehicleId);
                     if (!target) return;
                     const lat = Number(pos.coords.latitude.toFixed(6));
                     const lng = Number(pos.coords.longitude.toFixed(6));
@@ -845,18 +970,20 @@
                     target.lastUpdate = Date.now();
                     pushHistoryPoint(target, lat, lng);
                     saveVehiclesToStorage();
+                    recordTrackPointToFirebase(target.id, lat, lng);
                     renderMarkers();
                     renderVehicleList();
-                    updateKPIs();
-                    if (selectedVehicleId === target.id) updateDetailsDrawer(target);
-                    if (map) map.panTo([lat, lng], { animate: true, duration: 0.5 });
+                    if (selectedVehicleId === target.id) {
+                        updateDetailsDrawer(target);
+                        if (map) map.panTo([lat, lng], { animate: true });
+                    }
                 },
                 (err) => {
+                    showToast('Erreur GPS : ' + err.message, 'error');
                     stopLiveTracking();
                     updateDetailsDrawer(vehicles.find(x => x.id === vehicleId));
-                    showToast('Erreur GPS : ' + err.message, 'error');
                 },
-                { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+                { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
             );
         }
 
@@ -875,6 +1002,7 @@
                             v.lng = Number((v.lng + (Math.random() - 0.5) * 0.0035).toFixed(6));
                             v.lastUpdate = Date.now();
                             pushHistoryPoint(v, v.lat, v.lng);
+                            recordTrackPointToFirebase(v.id, v.lat, v.lng);
                             changed = true;
                         }
                     });
@@ -969,6 +1097,10 @@
 
             document.getElementById('btnEditVehicle').addEventListener('click', () => {
                 if (selectedVehicleId) openEditModal(selectedVehicleId);
+            });
+
+            document.getElementById('btnExportGpx').addEventListener('click', () => {
+                if (selectedVehicleId) exportMonthlyGpx(selectedVehicleId);
             });
 
             document.getElementById('btnDeleteVehicle').addEventListener('click', () => {
