@@ -184,7 +184,7 @@
             </div>
 
             <!-- Tiroir de détails du véhicule sélectionné -->
-            <div id="detailsDrawer" class="hidden absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-96 z-[999] bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-4 transition-all">
+            <div id="detailsDrawer" class="hidden absolute top-14 sm:top-auto bottom-auto sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:w-96 max-h-[calc(100%-4.5rem)] overflow-y-auto z-[999] bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-4 transition-all">
                 <div class="flex items-start justify-between gap-2 mb-3">
                     <div class="flex items-center gap-3 min-w-0">
                         <div id="drawerIconWrap" class="w-10 h-10 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 flex items-center justify-center text-lg shrink-0">
@@ -212,12 +212,19 @@
                         <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Dernière maj</div>
                         <div id="drawerUpdated" class="font-semibold truncate mt-0.5">-</div>
                     </div>
+                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                        <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Vitesse</div>
+                        <div id="drawerSpeed" class="font-bold text-blue-600 dark:text-blue-400 truncate mt-0.5">0 km/h</div>
+                    </div>
+                    <div class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80">
+                        <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Points</div>
+                        <div id="drawerHistoryCount" class="font-semibold truncate mt-0.5">0 pts</div>
+                    </div>
                     <div class="col-span-2 p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 flex items-center justify-between">
                         <div>
                             <div class="text-slate-500 dark:text-slate-400 text-[10px] uppercase tracking-wider">Coordonnées GPS</div>
                             <div id="drawerCoords" class="font-mono font-medium mt-0.5">-</div>
                         </div>
-                        <span id="drawerHistoryCount" class="text-[11px] text-slate-500 dark:text-slate-400">0 pts</span>
                     </div>
                 </div>
 
@@ -238,6 +245,10 @@
                         <i class="fa-solid fa-pen text-amber-500"></i>
                         <span>Modifier</span>
                     </button>
+                    <button id="btnDailySummary" class="col-span-2 px-3 py-2 rounded-xl bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                        <i class="fa-solid fa-calendar-days"></i>
+                        <span>Résumé des parcours par jour</span>
+                    </button>
                     <button id="btnExportGpx" class="col-span-2 px-3 py-2 rounded-xl bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
                         <i class="fa-solid fa-file-arrow-down"></i>
                         <span>Exporter le GPX du mois</span>
@@ -252,8 +263,8 @@
     </div>
 
     <!-- ================= MODALE AJOUT / MODIFICATION ================= -->
-    <div id="vehicleModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div id="vehicleModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 pt-6 sm:p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <h3 id="modalTitle" class="font-bold text-base flex items-center gap-2">
                     <i class="fa-solid fa-plus-circle text-blue-600"></i>
@@ -305,20 +316,44 @@
                                 <i class="fa-solid fa-map-pin mr-1"></i>Carte
                             </button>
                             <button type="button" id="useGpsBtn" class="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold transition">
-                                <i class="fa-solid fa-location-crosshairs mr-1"></i>GPS
+                                <i class="fa-solid fa-crosshairs mr-1"></i>GPS
                             </button>
                         </div>
                     </div>
                     <div class="grid grid-cols-2 gap-3">
-                        <input id="vehLat" type="number" step="any" required placeholder="Latitude" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono">
-                        <input id="vehLng" type="number" step="any" required placeholder="Longitude" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono">
+                        <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">Latitude</label>
+                            <input id="vehLat" type="number" step="any" required placeholder="50.744000" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">Longitude</label>
+                            <input id="vehLng" type="number" step="any" required placeholder="3.214000" class="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-mono">
+                        </div>
                     </div>
                 </div>
-                <div class="pt-2 flex items-center justify-end gap-2">
+                <div class="flex items-center justify-end gap-2 pt-2">
                     <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold transition">Annuler</button>
                     <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-md shadow-blue-600/25 transition">Enregistrer</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- ================= MODALE RÉSUMÉ JOURNALIER ================= -->
+    <div id="dailySummaryModal" class="hidden fixed inset-0 z-[2000] bg-slate-950/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 pt-6 sm:p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+                <h3 id="dailySummaryTitle" class="font-bold text-base flex items-center gap-2">
+                    <i class="fa-solid fa-calendar-days text-blue-600"></i>
+                    <span>Résumé journalier</span>
+                </h3>
+                <button id="closeDailySummaryBtn" class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div id="dailySummaryContent" class="p-4 overflow-y-auto space-y-2.5 text-xs">
+                <div class="text-center py-6 text-slate-500 dark:text-slate-400">Chargement...</div>
+            </div>
         </div>
     </div>
 
@@ -384,10 +419,35 @@
         let liveWatchId = null;
         let liveTrackedVehicleId = null;
         let wakeLockSentinel = null;
+        let lastMovedAt = null;
+        let lastMoveLat = null;
+        let lastMoveLng = null;
+        let isAutoPaused = false;
+        const AUTO_PAUSE_DELAY_MS = 2 * 60 * 1000; // 2 minutes sans mouvement
+        const AUTO_MOVE_THRESHOLD_KM = 0.015; // 15 mètres
         let mapPickMode = null; // null | 'form' | 'relocate'
         let vehicleToDeleteId = null;
+        let dayPreviewPolyline = null;
 
         // --- 2. UTILITAIRES ---
+        function calcDistanceKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function formatDuration(ms) {
+            if (!ms || ms < 60000) return '< 1 min';
+            const totalMin = Math.round(ms / 60000);
+            const h = Math.floor(totalMin / 60);
+            const m = totalMin % 60;
+            return h > 0 ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m + ' min';
+        }
+
         function escapeHtml(str) {
             return String(str ?? '').replace(/[&<>"']/g, m => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -441,17 +501,153 @@
             return { monthKey: yyyy + '-' + mm, dayKey: yyyy + '-' + mm + '-' + dd, iso: now.toISOString() };
         }
 
-        async function recordTrackPointToFirebase(vehicleId, lat, lng) {
+        async function recordTrackPointToFirebase(vehicleId, lat, lng, speedKmh = 0) {
             const { monthKey, dayKey, iso } = getTodayKeys();
+            const point = {
+                lat: Number(lat),
+                lng: Number(lng),
+                speed: Math.max(0, Math.round(Number(speedKmh) || 0)),
+                ts: Date.now(),
+                iso: iso
+            };
+
+            // Sauvegarde locale de secours (pour ne jamais perdre de parcours)
             try {
-                await fetch(FIREBASE_DB_URL + '/tracks/' + encodeURIComponent(vehicleId) + '/' + monthKey + '/' + dayKey + '.json', {
+                const localKey = 'autotrack_tracks_' + vehicleId + '_' + monthKey;
+                const localData = JSON.parse(localStorage.getItem(localKey) || '{}');
+                if (!Array.isArray(localData[dayKey])) localData[dayKey] = [];
+                localData[dayKey].push(point);
+                localStorage.setItem(localKey, JSON.stringify(localData));
+            } catch (e) {
+                console.warn('Sauvegarde locale tracks impossible:', e);
+            }
+
+            try {
+                const res = await fetch(FIREBASE_DB_URL + '/tracks/' + encodeURIComponent(vehicleId) + '/' + monthKey + '/' + dayKey + '.json', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ lat: Number(lat), lng: Number(lng), ts: Date.now(), iso: iso })
+                    body: JSON.stringify(point)
                 });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
             } catch (e) {
-                console.warn('Impossible d’enregistrer le point du parcours :', e);
+                console.warn('Enregistrement Firebase tracks échoué:', e);
             }
+        }
+
+        async function fetchMonthTrackData(vehicleId, monthKey) {
+            let monthData = {};
+            try {
+                const res = await fetch(FIREBASE_DB_URL + '/tracks/' + encodeURIComponent(vehicleId) + '/' + monthKey + '.json?t=' + Date.now());
+                if (res.ok) {
+                    const remote = await res.json();
+                    if (remote && typeof remote === 'object') monthData = remote;
+                }
+            } catch (e) {
+                console.warn('Lecture Firebase tracks impossible, fallback local:', e);
+            }
+            if (Object.keys(monthData).length === 0) {
+                try {
+                    const localKey = 'autotrack_tracks_' + vehicleId + '_' + monthKey;
+                    const localData = JSON.parse(localStorage.getItem(localKey) || '{}');
+                    if (localData && typeof localData === 'object') monthData = localData;
+                } catch (e) {}
+            }
+            return monthData;
+        }
+
+        async function openDailySummaryModal(vehicleId) {
+            const v = vehicles.find(x => x.id === vehicleId);
+            if (!v) return;
+            const { monthKey } = getTodayKeys();
+            const modal = document.getElementById('dailySummaryModal');
+            const title = document.getElementById('dailySummaryTitle');
+            const content = document.getElementById('dailySummaryContent');
+
+            title.innerHTML = '<i class="fa-solid fa-calendar-days text-blue-600"></i><span>Parcours : ' + escapeHtml(v.name) + ' (' + monthKey + ')</span>';
+            content.innerHTML = '<div class="text-center py-6 text-slate-500 dark:text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Chargement des parcours...</div>';
+            modal.classList.remove('hidden');
+
+            const monthData = await fetchMonthTrackData(vehicleId, monthKey);
+            const dayKeys = Object.keys(monthData).sort().reverse();
+
+            if (dayKeys.length === 0) {
+                content.innerHTML = '<div class="text-center py-8 text-slate-500 dark:text-slate-400">Aucun parcours enregistré pour ce mois (' + monthKey + ').</div>';
+                return;
+            }
+
+            let html = '';
+            dayKeys.forEach(day => {
+                const rawEntries = monthData[day];
+                if (!rawEntries) return;
+                const pts = (Array.isArray(rawEntries) ? rawEntries : Object.values(rawEntries))
+                    .filter(p => p && typeof p.lat === 'number' && typeof p.lng === 'number')
+                    .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+                if (pts.length === 0) return;
+
+                let distKm = 0;
+                let maxSpeed = 0;
+                let speedSum = 0;
+                let speedCount = 0;
+
+                for (let i = 0; i < pts.length; i++) {
+                    const p = pts[i];
+                    let spd = typeof p.speed === 'number' ? p.speed : null;
+                    if (i > 0) {
+                        const prev = pts[i - 1];
+                        const d = calcDistanceKm(prev.lat, prev.lng, p.lat, p.lng);
+                        distKm += d;
+                        const dtHours = ((p.ts || 0) - (prev.ts || 0)) / 3600000;
+                        if (spd === null && dtHours > 0) {
+                            spd = d / dtHours;
+                        }
+                    }
+                    if (spd !== null && spd >= 0 && spd < 260) {
+                        if (spd > maxSpeed) maxSpeed = spd;
+                        if (spd > 1) {
+                            speedSum += spd;
+                            speedCount++;
+                        }
+                    }
+                }
+
+                const avgSpeed = speedCount > 0 ? Math.round(speedSum / speedCount) : 0;
+                const durationMs = pts.length > 1 ? ((pts[pts.length - 1].ts || 0) - (pts[0].ts || 0)) : 0;
+                const startStr = pts[0].ts ? new Date(pts[0].ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+                const endStr = pts[pts.length - 1].ts ? new Date(pts[pts.length - 1].ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '--:--';
+
+                html += '<div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">' +
+                    '<div class="space-y-1 min-w-0">' +
+                        '<div class="font-bold text-sm text-slate-900 dark:text-white">' + escapeHtml(day) + ' <span class="text-[11px] font-normal text-slate-500 ml-1">' + startStr + ' → ' + endStr + '</span></div>' +
+                        '<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-slate-300">' +
+                            '<span><i class="fa-solid fa-route text-blue-500 mr-1"></i><b>' + distKm.toFixed(2) + ' km</b></span>' +
+                            '<span><i class="fa-solid fa-gauge-high text-emerald-500 mr-1"></i>Moy. <b>' + avgSpeed + ' km/h</b> · Max <b>' + Math.round(maxSpeed) + ' km/h</b></span>' +
+                            '<span><i class="fa-regular fa-clock text-amber-500 mr-1"></i>' + formatDuration(durationMs) + '</span>' +
+                            '<span class="text-slate-400">(' + pts.length + ' pts)</span>' +
+                        '</div>' +
+                    '</div>' +
+                    '<button type="button" data-day="' + escapeHtml(day) + '" class="view-day-btn shrink-0 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold transition">Afficher</button>' +
+                '</div>';
+            });
+
+            content.innerHTML = html || '<div class="text-center py-8 text-slate-500">Aucun point valide pour ce mois.</div>';
+
+            content.querySelectorAll('.view-day-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const day = btn.dataset.day;
+                    const rawEntries = monthData[day];
+                    const pts = (Array.isArray(rawEntries) ? rawEntries : Object.values(rawEntries))
+                        .filter(p => p && typeof p.lat === 'number' && typeof p.lng === 'number')
+                        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+                    if (pts.length > 0 && map) {
+                        if (dayPreviewPolyline) map.removeLayer(dayPreviewPolyline);
+                        const latLngs = pts.map(p => [p.lat, p.lng]);
+                        dayPreviewPolyline = L.polyline(latLngs, { color: '#3b82f6', weight: 4, opacity: 0.9 }).addTo(map);
+                        map.fitBounds(dayPreviewPolyline.getBounds().pad(0.2), { maxZoom: 16 });
+                        modal.classList.add('hidden');
+                        showToast('Parcours du ' + day + ' affiché (' + pts.length + ' pts).', 'success');
+                    }
+                });
+            });
         }
 
         async function exportMonthlyGpx(vehicleId) {
@@ -628,7 +824,6 @@
                     document.getElementById('vehLng').value = lng;
                     document.getElementById('vehicleModal').classList.remove('hidden');
                     stopMapPickMode();
-                    showToast('Position sélectionnée sur la carte.', 'success');
                 } else if (mapPickMode === 'relocate' && selectedVehicleId) {
                     const v = vehicles.find(x => x.id === selectedVehicleId);
                     if (v) {
@@ -637,6 +832,7 @@
                         v.lastUpdate = Date.now();
                         pushHistoryPoint(v, lat, lng);
                         saveVehiclesToStorage();
+                        recordTrackPointToFirebase(v.id, lat, lng);
                         renderMarkers();
                         renderVehicleList();
                         updateDetailsDrawer(v);
@@ -810,7 +1006,7 @@
                     '</div>' +
                     '<div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between mt-0.5">' +
                     '<span class="font-mono">' + escapeHtml(v.plate) + '</span>' +
-                    '<span class="truncate ml-2"><i class="fa-regular fa-user mr-1"></i>' + escapeHtml(v.driver) + '</span>' +
+                    '<span class="truncate ml-2"><i class="fa-solid fa-gauge-high text-blue-500 mr-1"></i>' + Math.round(v.speed || 0) + ' km/h</span>' +
                     '</div></div></button>';
             }).join('');
 
@@ -831,6 +1027,7 @@
             document.getElementById('drawerPlate').textContent = v.plate;
             document.getElementById('drawerDriver').textContent = v.driver;
             document.getElementById('drawerUpdated').textContent = formatRelativeTime(v.lastUpdate);
+            document.getElementById('drawerSpeed').textContent = Math.round(v.speed || 0) + ' km/h';
             document.getElementById('drawerCoords').textContent = Number(v.lat).toFixed(5) + ', ' + Number(v.lng).toFixed(5);
             document.getElementById('drawerHistoryCount').textContent = (v.history ? v.history.length : 1) + ' pts';
 
@@ -932,6 +1129,10 @@
             }
             liveWatchId = null;
             liveTrackedVehicleId = null;
+            lastMovedAt = null;
+            lastMoveLat = null;
+            lastMoveLng = null;
+            isAutoPaused = false;
             releaseWakeLock();
         }
 
@@ -951,12 +1152,16 @@
             if (!v) return;
             stopLiveTracking();
             liveTrackedVehicleId = vehicleId;
+            lastMovedAt = Date.now();
+            lastMoveLat = v.lat;
+            lastMoveLng = v.lng;
+            isAutoPaused = false;
             requestWakeLock();
             v.status = 'moving';
             saveVehiclesToStorage();
             updateKPIs();
             updateDetailsDrawer(v);
-            showToast('Suivi GPS activé (écran maintenu allumé) pour ' + v.name + '.', 'success');
+            showToast('Suivi GPS activé (pause auto après 2 min à l’arrêt) pour ' + v.name + '.', 'success');
 
             liveWatchId = navigator.geolocation.watchPosition(
                 (pos) => {
@@ -964,15 +1169,59 @@
                     if (!target) return;
                     const lat = Number(pos.coords.latitude.toFixed(6));
                     const lng = Number(pos.coords.longitude.toFixed(6));
+                    const nowTs = Date.now();
+                    const movedKm = (lastMoveLat !== null && lastMoveLng !== null)
+                        ? calcDistanceKm(lastMoveLat, lastMoveLng, lat, lng)
+                        : 1;
+
+                    // Si le véhicule ne bouge pas depuis plus de 2 min -> Pause automatique
+                    if (movedKm < AUTO_MOVE_THRESHOLD_KM) {
+                        if (!isAutoPaused && (nowTs - lastMovedAt) >= AUTO_PAUSE_DELAY_MS) {
+                            isAutoPaused = true;
+                            target.status = 'stopped';
+                            target.speed = 0;
+                            target.lastUpdate = nowTs;
+                            releaseWakeLock();
+                            saveVehiclesToStorage();
+                            renderMarkers();
+                            renderVehicleList();
+                            updateKPIs();
+                            if (selectedVehicleId === target.id) updateDetailsDrawer(target);
+                            showToast('Pause auto : véhicule à l’arrêt depuis 2 min.', 'info');
+                        }
+                        return;
+                    }
+
+                    // Le véhicule a bougé -> Reprise automatique
+                    lastMovedAt = nowTs;
+                    lastMoveLat = lat;
+                    lastMoveLng = lng;
+                    if (isAutoPaused) {
+                        isAutoPaused = false;
+                        requestWakeLock();
+                        showToast('Reprise automatique du suivi GPS !', 'success');
+                    }
+
+                    let speedKmh = 0;
+                    if (typeof pos.coords.speed === 'number' && !Number.isNaN(pos.coords.speed) && pos.coords.speed >= 0) {
+                        speedKmh = pos.coords.speed * 3.6;
+                    } else if (target.lastUpdate && typeof target.lat === 'number' && typeof target.lng === 'number') {
+                        const dtHours = (nowTs - target.lastUpdate) / 3600000;
+                        if (dtHours > 0) {
+                            speedKmh = calcDistanceKm(target.lat, target.lng, lat, lng) / dtHours;
+                        }
+                    }
                     target.lat = lat;
                     target.lng = lng;
+                    target.speed = Math.max(0, Math.min(260, Math.round(speedKmh)));
                     target.status = 'moving';
-                    target.lastUpdate = Date.now();
+                    target.lastUpdate = nowTs;
                     pushHistoryPoint(target, lat, lng);
                     saveVehiclesToStorage();
-                    recordTrackPointToFirebase(target.id, lat, lng);
+                    recordTrackPointToFirebase(target.id, lat, lng, target.speed);
                     renderMarkers();
                     renderVehicleList();
+                    updateKPIs();
                     if (selectedVehicleId === target.id) {
                         updateDetailsDrawer(target);
                         if (map) map.panTo([lat, lng], { animate: true });
@@ -998,11 +1247,15 @@
                     let changed = false;
                     vehicles.forEach(v => {
                         if (v.status === 'moving' && v.id !== liveTrackedVehicleId) {
+                            const prevLat = v.lat;
+                            const prevLng = v.lng;
                             v.lat = Number((v.lat + (Math.random() - 0.5) * 0.0025).toFixed(6));
                             v.lng = Number((v.lng + (Math.random() - 0.5) * 0.0035).toFixed(6));
+                            const dKm = calcDistanceKm(prevLat, prevLng, v.lat, v.lng);
+                            v.speed = Math.max(10, Math.min(130, Math.round(dKm / (2 / 3600) * 0.2)));
                             v.lastUpdate = Date.now();
                             pushHistoryPoint(v, v.lat, v.lng);
-                            recordTrackPointToFirebase(v.id, v.lat, v.lng);
+                            recordTrackPointToFirebase(v.id, v.lat, v.lng, v.speed);
                             changed = true;
                         }
                     });
@@ -1097,6 +1350,14 @@
 
             document.getElementById('btnEditVehicle').addEventListener('click', () => {
                 if (selectedVehicleId) openEditModal(selectedVehicleId);
+            });
+
+            document.getElementById('btnDailySummary').addEventListener('click', () => {
+                if (selectedVehicleId) openDailySummaryModal(selectedVehicleId);
+            });
+
+            document.getElementById('closeDailySummaryBtn').addEventListener('click', () => {
+                document.getElementById('dailySummaryModal').classList.add('hidden');
             });
 
             document.getElementById('btnExportGpx').addEventListener('click', () => {
@@ -1194,6 +1455,7 @@
                     };
                     vehicles.unshift(newVeh);
                     saveVehiclesToStorage();
+                    recordTrackPointToFirebase(newVeh.id, lat, lng);
                     renderMarkers();
                     renderVehicleList();
                     updateKPIs();
